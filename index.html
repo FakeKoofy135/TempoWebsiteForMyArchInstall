@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A lightweight, Lynx-friendly manual Arch Linux installation guide for a Lenovo IdeaPad Slim 1i.">
+<title>Oakley's Arch Install Guide</title>
+<style>
+:root{color-scheme:light dark;--bg:#101418;--panel:#182027;--text:#e8edf2;--muted:#aab6c2;--accent:#70b7ff;--warn:#ffd27a;--line:#34414c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:850px;margin:auto;padding:1.2rem}header{padding:1.5rem 0;border-bottom:1px solid var(--line)}
+h1{font-size:2rem;line-height:1.15;margin:.2rem 0 .6rem}h2{margin-top:2.2rem;border-bottom:1px solid var(--line);padding-bottom:.35rem}
+h3{margin-top:1.5rem}p,li{max-width:75ch}a{color:var(--accent);text-underline-offset:3px}
+nav{border:1px solid var(--line);background:var(--panel);padding:1rem;margin:1.2rem 0}
+nav ul{columns:2;padding-left:1.2rem;margin:.4rem 0}code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080c10;border:1px solid var(--line);padding:1rem;border-radius:8px;color:#e5f0ff}
+.note,.danger{padding:.8rem 1rem;margin:1rem 0;border-left:4px solid var(--accent);background:var(--panel)}
+.danger{border-color:var(--warn)}.muted,small{color:var(--muted)}
+table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{text-align:left;border:1px solid var(--line);padding:.55rem}th{background:var(--panel)}
+section{scroll-margin-top:1rem}.step{border:1px solid var(--line);padding:1rem;margin:1rem 0;border-radius:8px}
+footer{border-top:1px solid var(--line);margin-top:3rem;padding:1.5rem 0;color:var(--muted)}
+@media(max-width:600px){main{padding:1rem}nav ul{columns:1}h1{font-size:1.65rem}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="muted">PERSONAL INSTALL NOTES · MANUAL INSTALL · NO ARCHINSTALL</p>
+<h1>Oakley's Arch Linux Install Guide</h1>
+<p>A small, text-first guide for installing Arch Linux on the real Lenovo IdeaPad Slim 1i. Designed to work in Lynx and ordinary browsers.</p>
+<p><strong>Target:</strong> x86-64 · Intel Celeron N4020 · 8 GB RAM · 256 GB-class NVMe</p>
+</header>
+
+<nav aria-label="Contents">
+<strong>Jump to a stage</strong>
+<ul>
+<li><a href="#plan">Disk plan</a></li><li><a href="#boot">1. Boot and check</a></li>
+<li><a href="#network">2. Internet</a></li><li><a href="#partition">3. Partition disk</a></li>
+<li><a href="#format">4. Format and mount</a></li><li><a href="#install">5. Install base</a></li>
+<li><a href="#configure">6. Configure system</a></li><li><a href="#bootloader">7. Install GRUB</a></li>
+<li><a href="#firstboot">8. First boot</a></li><li><a href="#desktop">9. GNOME desktop</a></li>
+<li><a href="#paru">10. Install paru</a></li><li><a href="#sources">References</a></li>
+</ul>
+</nav>
+
+<section id="plan">
+<h2>Disk plan</h2>
+<p>The whole NVMe is being erased. The expected usable capacity of a marketed 256 GB drive is about 238.5 GiB. The following sizes total about 174.5 GiB, leaving roughly 64 GiB unallocated at the end.</p>
+<table>
+<tr><th>Partition</th><th>Size</th><th>Purpose</th></tr>
+<tr><td>1</td><td>1 GiB</td><td>EFI System Partition, FAT32, mounted at /boot</td></tr>
+<tr><td>2</td><td>165.5 GiB</td><td>Btrfs, mounted as / with @, @home and @var subvolumes</td></tr>
+<tr><td>3</td><td>8 GiB</td><td>Linux swap</td></tr>
+<tr><td>—</td><td>about 64 GiB</td><td>Unallocated space at the end; leave untouched</td></tr>
+</table>
+<div class="danger"><strong>DESTRUCTIVE:</strong> These steps erase the selected drive and every partition on it. Confirm the device name with <code>lsblk</code> before running any partition command. Do not assume it is nvme0n1 if the output says otherwise. Disconnect other storage drives if practical.</div>
+<p>Btrfs subvolumes:</p>
+<ul><li><code>@</code> → <code>/</code></li><li><code>@home</code> → <code>/home</code></li><li><code>@var</code> → <code>/var</code></li></ul>
+</section>
+
+<section id="boot">
+<h2>1. Boot the Arch ISO and check UEFI</h2>
+<p>Boot the official Arch Linux USB in UEFI mode. Secure Boot may need to be disabled for this straightforward GRUB setup.</p>
+<pre>test -d /sys/firmware/efi/efivars &amp;&amp; echo "Booted in UEFI mode"</pre>
+<p>Check the clock and identify the NVMe:</p>
+<pre>timedatectl
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL</pre>
+<p>On this laptop the drive may appear as <code>/dev/nvme0n1</code>. Verify the model and capacity. If the name differs, substitute the correct device in every command below.</p>
+</section>
+
+<section id="network">
+<h2>2. Connect to the internet</h2>
+<p>Wired internet usually works automatically. For Wi-Fi, use the ISO's wireless tool:</p>
+<pre>iwctl
+device list
+station wlan0 scan
+station wlan0 get-networks
+station wlan0 connect "YOUR_WIFI_NAME"
+exit</pre>
+<p>Replace <code>wlan0</code> with the wireless interface shown by <code>device list</code>. Enter the Wi-Fi password when prompted.</p>
+<pre>ping -c 3 archlinux.org</pre>
+<p class="note">If Wi-Fi is already connected, do not reconnect. Confirm that the ping works before continuing.</p>
+</section>
+
+<section id="partition">
+<h2>3. Partition the entire NVMe</h2>
+<p>First set the disk variable. This example assumes the verified drive is <code>/dev/nvme0n1</code>:</p>
+<pre>DISK=/dev/nvme0n1
+lsblk "$DISK"</pre>
+<div class="danger">Read the output one more time. The next commands delete the partition table on <code>$DISK</code>. Only continue if this is definitely the 256 GB NVMe you intend to wipe.</div>
+<pre>sgdisk --zap-all "$DISK"
+sgdisk -n 1:0:+1G -t 1:ef00 -c 1:"EFI System" "$DISK"
+sgdisk -n 2:0:+169472M -t 2:8300 -c 2:"Arch Btrfs" "$DISK"
+sgdisk -n 3:0:+8G -t 3:8200 -c 3:"Linux swap" "$DISK"
+partprobe "$DISK"
+lsblk -o NAME,SIZE,TYPE,PARTTYPE "$DISK"</pre>
+<p>Expected partition names on an NVMe drive: <code>/dev/nvme0n1p1</code>, <code>/dev/nvme0n1p2</code>, and <code>/dev/nvme0n1p3</code>. Confirm that about 64 GiB remains unallocated after partition 3. Do not create a fourth partition.</p>
+</section>
+
+<section id="format">
+<h2>4. Format, create subvolumes and mount</h2>
+<p>These commands assume the three partition names shown above. Change them if your verified disk name differs.</p>
+<pre>mkfs.fat -F 32 /dev/nvme0n1p1
+mkfs.btrfs -f /dev/nvme0n1p2
+mkswap /dev/nvme0n1p3
+swapon /dev/nvme0n1p3</pre>
+<p>Create the three Btrfs subvolumes:</p>
+<pre>mount /dev/nvme0n1p2 /mnt
+btrfs subvolume create /mnt/@
+btrfs subvolume create /mnt/@home
+btrfs subvolume create /mnt/@var
+umount /mnt</pre>
+<p>Mount the root subvolume and its siblings. Zstandard compression level 1 is a light default:</p>
+<pre>mount -o noatime,compress=zstd:1,subvol=@ /dev/nvme0n1p2 /mnt
+mkdir -p /mnt/{boot,home,var}
+mount -o noatime,compress=zstd:1,subvol=@home /dev/nvme0n1p2 /mnt/home
+mount -o noatime,compress=zstd:1,subvol=@var /dev/nvme0n1p2 /mnt/var
+mount /dev/nvme0n1p1 /mnt/boot</pre>
+<p>Check every mount before installing:</p>
+<pre>findmnt -R /mnt</pre>
+</section>
+
+<section id="install">
+<h2>5. Install the minimal base system</h2>
+<p>Generate the filesystem table, then install the base packages. This is deliberately a minimal starting point; GNOME and the graphical login manager come later.</p>
+<pre>genfstab -U /mnt &gt;&gt; /mnt/etc/fstab
+cat /mnt/etc/fstab
+pacstrap -K /mnt base linux-lts linux-lts-headers linux-firmware intel-ucode btrfs-progs networkmanager grub efibootmgr sudo nano</pre>
+<p>Read the generated fstab and confirm it includes the Btrfs root, home and var mounts, the EFI partition, and swap.</p>
+</section>
+
+<section id="configure">
+<h2>6. Configure the installed system</h2>
+<p>Enter the new installation:</p>
+<pre>arch-chroot /mnt</pre>
+<p>Set timezone and hardware clock:</p>
+<pre>ln -sf /usr/share/zoneinfo/Asia/Dhaka /etc/localtime
+hwclock --systohc</pre>
+<p>Set locale:</p>
+<pre>nano /etc/locale.gen</pre>
+<p>Uncomment <code>en_US.UTF-8 UTF-8</code>, save, then run:</p>
+<pre>locale-gen
+echo "LANG=en_US.UTF-8" &gt; /etc/locale.conf
+echo "KEYMAP=us" &gt; /etc/vconsole.conf</pre>
+<p>Set a hostname (this example uses <code>archbox</code>; change it if desired):</p>
+<pre>echo "archbox" &gt; /etc/hostname
+nano /etc/hosts</pre>
+<p>Put these lines in <code>/etc/hosts</code>:</p>
+<pre>127.0.0.1   localhost
+::1         localhost
+127.0.1.1   archbox.localdomain archbox</pre>
+<p>Set the root password:</p>
+<pre>passwd</pre>
+<p>Create your normal user. Replace <code>YOUR_USERNAME</code> with the username you want; use lowercase letters and no spaces.</p>
+<pre>useradd -m -G wheel -s /bin/bash YOUR_USERNAME
+passwd YOUR_USERNAME
+EDITOR=nano visudo</pre>
+<p>In visudo, uncomment this line:</p>
+<pre>%wheel ALL=(ALL:ALL) ALL</pre>
+<p>Regenerate initramfs:</p>
+<pre>mkinitcpio -P</pre>
+</section>
+
+<section id="bootloader">
+<h2>7. Install and configure GRUB (UEFI)</h2>
+<p>The EFI System Partition is mounted at <code>/boot</code>. Install GRUB and generate its configuration:</p>
+<pre>grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB
+grub-mkconfig -o /boot/grub/grub.cfg</pre>
+<p>Check that GRUB reports finding the Linux LTS kernel and initramfs without errors.</p>
+<p>Enable networking for the first boot, then leave chroot:</p>
+<pre>systemctl enable NetworkManager
+exit
+umount -R /mnt
+swapoff /dev/nvme0n1p3
+reboot</pre>
+<p>Remove the USB when the machine restarts.</p>
+</section>
+
+<section id="firstboot">
+<h2>8. First boot checks</h2>
+<p>Log in as your normal user and confirm networking works:</p>
+<pre>ip addr
+ping -c 3 archlinux.org</pre>
+<p>Update the system:</p>
+<pre>sudo pacman -Syu</pre>
+<p>Do not proceed to the desktop until the base system boots reliably and networking works.</p>
+</section>
+
+<section id="desktop">
+<h2>9. Install GNOME and GDM</h2>
+<p>Install the GNOME desktop group, GDM, audio services and basic desktop utilities:</p>
+<pre>sudo pacman -S gnome gdm pipewire pipewire-alsa pipewire-pulse wireplumber xdg-user-dirs xdg-utils</pre>
+<p>Enable the display manager and network service:</p>
+<pre>sudo systemctl enable gdm
+sudo systemctl enable NetworkManager</pre>
+<p>Reboot to the GNOME login screen:</p>
+<pre>sudo reboot</pre>
+</section>
+
+<section id="paru">
+<h2>10. Install paru</h2>
+<p>Paru is an AUR helper. Build it as your normal user, never as root. Install the build tools first:</p>
+<pre>sudo pacman -S --needed base-devel git
+git clone https://aur.archlinux.org/paru.git
+cd paru
+makepkg -si
+cd ..
+rm -rf paru</pre>
+<p>Verify:</p>
+<pre>paru --version</pre>
+</section>
+
+<section id="sources">
+<h2>Official references</h2>
+<ul>
+<li><a href="https://wiki.archlinux.org/title/Installation_guide">ArchWiki: Installation guide</a></li>
+<li><a href="https://wiki.archlinux.org/title/Btrfs">ArchWiki: Btrfs</a></li>
+<li><a href="https://wiki.archlinux.org/title/GRUB">ArchWiki: GRUB</a></li>
+<li><a href="https://wiki.archlinux.org/title/NetworkManager">ArchWiki: NetworkManager</a></li>
+<li><a href="https://wiki.archlinux.org/title/GNOME">ArchWiki: GNOME</a></li>
+<li><a href="https://docs.github.com/en/pages">GitHub Pages documentation</a></li>
+</ul>
+<div class="note"><strong>Important:</strong> This is a tailored checklist, not a substitute for checking device names and command output. Arch packages and installation media can change. If a command fails, stop at that step and investigate rather than blindly continuing.</div>
+</section>
+
+<footer>
+<p>Oakley's Arch Install Guide · Static HTML · No JavaScript · Lynx-friendly</p>
+<p>Keep this page open in another console or on another device while installing.</p>
+</footer>
+</main>
+</body>
+</html>
